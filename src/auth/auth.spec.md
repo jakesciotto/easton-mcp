@@ -300,3 +300,20 @@ The OAuth 2.1 authorization server and resource server: discovery, client resolu
   checklist: encrypted-storage dismissed: the boot persists nothing
   checklist: key-rotation-compatibility dismissed: nothing encrypted is retained
   checklist: separation-of-duties dismissed: no approval policy exists at boot
+- registration allowlist: Dynamic registration stores only the client name, the redirect uris, the supported grant types and the scope, each within its cap, and refuses a field over its cap.
+  over: a claude.ai style registration with every other RFC 7591 field and an unknown field, a grant list with an unsupported grant, and a client name, redirect list, redirect uri, grant list, grant, scope over its cap, a grant list with no supported grant and an empty redirect list
+  via: dynamic registration stores only the allowlisted client fields within their caps and refuses the rest
+  because: the register route takes a body from anyone on the internet without a bearer, so the row keeps only what the consent page and the authorize and token paths read, and a cap bounds each field so a body cannot grow the clients table
+  crossing: internet -> state
+  entrances: route POST /oauth/register
+  refuted: registerClient spreads the whole client metadata into the metadata column again -> the test dynamic registration stores only the allowlisted client fields within their caps and refuses the rest went red (2026-12-10)
+  kinds: storage
+  checklist: scoped-reads dismissed: registration reads no rows
+  checklist: encrypted-storage dismissed: a DCR client is public and its row holds no secret
+  checklist: key-rotation-compatibility dismissed: nothing encrypted is retained
+  checklist: revision-preservation dismissed: each registration inserts a new row and rewrites none
+  checklist: input-validation declared as registration allowlist
+  checklist: commit-ordered-effects dismissed: registration issues no external effect
+  checklist: durable-dispatch-intent dismissed: registration dispatches no work
+  checklist: declared-target-coverage dismissed: one registration, one row
+  checklist: completion-evidence dismissed: registration has no work item to complete
