@@ -5,6 +5,27 @@ import type { Adapter, AuthContext, ResourceDef, ToolDef } from './registry.js'
 
 export const RESULT_CAP = 50_000
 
+export const SERVER_ERROR =
+  'the server failed on this call and recorded the error; retry once, and ask an Easton admin if it fails again'
+
+export class ToolError extends Error {
+  readonly publicMessage: string
+
+  constructor(publicMessage: string, detail: string = publicMessage) {
+    super(detail)
+    this.name = 'ToolError'
+    this.publicMessage = publicMessage
+  }
+}
+
+export function publicMessage(err: unknown, fallback: string = SERVER_ERROR): string {
+  return err instanceof ToolError ? err.publicMessage : fallback
+}
+
+function messageOf(err: unknown): string {
+  return err instanceof Error ? err.message : String(err)
+}
+
 export interface InvokeDeps {
   store: AuthStore
   telemetry: Telemetry
@@ -58,15 +79,19 @@ function auditor(store: AuthStore, base: AuditBase) {
   return (entry: AuditEntry) => store.appendAudit({ result: null, error: null, ...base, ...entry })
 }
 
+function guard(telemetry: Telemetry, subject: string) {
+  return <T>(work: Promise<T>): Promise<T> =>
+    work.catch(err => {
+      telemetry.exception(err, subject)
+      throw new Error(SERVER_ERROR)
+    })
+}
+
 export async function invokeTool(deps: InvokeDeps, adapter: Adapter, tool: ToolDef, auth: AuthContext, args: unknown) {
   const input = args ?? {}
   const write = !tool.annotations.readOnlyHint
   const idempotencyKey = idempotencyKeyOf(input)
-  const observed = <T>(work: Promise<T>): Promise<T> =>
-    work.catch(err => {
-      deps.telemetry.exception(err, auth.subject)
-      throw err
-    })
+  const observed = guard(deps.telemetry, auth.subject)
   const audit = auditor(deps.store, {
     subject: auth.subject,
     clientId: null,
@@ -102,21 +127,30 @@ export async function invokeTool(deps: InvokeDeps, adapter: Adapter, tool: ToolD
       return textResult(prior.result)
     }
   }
+  const recorded: string[] = []
+  const recordError = (err: unknown) => {
+    recorded.push(messageOf(err))
+    deps.telemetry.exception(err, auth.subject)
+  }
   const started = deps.now()
   let result: unknown
   try {
-    result = await tool.handler({ auth, input })
+    result = await tool.handler({ auth, input, recordError })
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err)
     const durationMs = deps.now() - started
     deps.telemetry.exception(err, auth.subject)
-    await record({ outcome: 'error', durationMs, error: message })
+    await record({ outcome: 'error', durationMs, error: [...recorded, messageOf(err)].join('\n') })
     report({ outcome: 'failed', durationMs, failure: 'execution_error' })
-    return errorResult(message)
+    return errorResult(publicMessage(err))
   }
   const durationMs = deps.now() - started
   try {
-    await record({ outcome: 'ok', durationMs, result: write ? result : null })
+    await record({
+      outcome: 'ok',
+      durationMs,
+      result: write ? result : null,
+      error: recorded.length > 0 ? recorded.join('\n') : null,
+    })
   } catch (err) {
     if (!write) throw err
   }
@@ -125,7 +159,8 @@ export async function invokeTool(deps: InvokeDeps, adapter: Adapter, tool: ToolD
 }
 
 export async function readResource(deps: InvokeDeps, resource: ResourceDef, auth: AuthContext, uri: URL) {
-  const record = auditor(deps.store, {
+  const observed = guard(deps.telemetry, auth.subject)
+  const audit = auditor(deps.store, {
     subject: auth.subject,
     clientId: null,
     tool: resource.uri,
@@ -133,12 +168,19 @@ export async function readResource(deps: InvokeDeps, resource: ResourceDef, auth
     input: null,
     idempotencyKey: null,
   })
+  const record = (entry: AuditEntry) => observed(audit(entry))
   if (!allowed(auth, resource.scope)) {
     await record({ outcome: 'denied', durationMs: 0, error: deniedText(resource.scope) })
     throw new Error(deniedText(resource.scope))
   }
   const started = deps.now()
-  const text = await resource.read({ auth })
+  let text: string
+  try {
+    text = await resource.read({ auth })
+  } catch (err) {
+    deps.telemetry.exception(err, auth.subject)
+    throw new Error(publicMessage(err))
+  }
   await record({ outcome: 'ok', durationMs: deps.now() - started })
   return { contents: [{ uri: uri.href, mimeType: resource.mimeType, text }] }
 }

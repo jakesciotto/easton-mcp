@@ -3,7 +3,13 @@ import { googleDrive } from './adapters/docs/drive.js'
 import { supabaseRegistry } from './adapters/docs/registry.js'
 import { leaderboardConfigFromEnv } from './adapters/leaderboard/client.js'
 import { createApp, VERSION } from './app.js'
-import { authConfigFromEnv, googleConfigFromEnv, signingKeyFromEnv, stateConfigFromEnv } from './auth/config.js'
+import {
+  authConfigFromEnv,
+  directoryConfigFromEnv,
+  googleConfigFromEnv,
+  signingKeyFromEnv,
+  stateConfigFromEnv,
+} from './auth/config.js'
 import { googleDirectory, noDirectory } from './auth/directory.js'
 import { googleLogin } from './auth/google.js'
 import { groupAccess, supabaseGrants } from './auth/grants.js'
@@ -16,8 +22,8 @@ export function createAppFromEnv(env: Record<string, string | undefined>) {
   const state = stateConfigFromEnv(env)
   const account = serviceAccountFromEnv(env)
   const config = authConfigFromEnv(env)
-  const adminEmail = env.GOOGLE_WORKSPACE_ADMIN_EMAIL?.trim()
-  const directory = account && adminEmail ? googleDirectory({ account, adminEmail, fetch }) : noDirectory
+  const directoryConfig = directoryConfigFromEnv(env)
+  const directory = directoryConfig ? googleDirectory({ ...directoryConfig, fetch }) : noDirectory
   const telemetry = telemetryConfigFromEnv(env)
   return createApp({
     config,

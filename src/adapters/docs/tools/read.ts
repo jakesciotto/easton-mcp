@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { RESULT_CAP } from '../../../mcp/registry.js'
+import { RESULT_CAP, publicMessage } from '../../../mcp/registry.js'
 import type { ToolDef } from '../../../mcp/registry.js'
 import { driveString, inRoots, isReadableDoc, listInRoots, rootOf } from '../drive.js'
 import type { DriveClient, DriveFile } from '../drive.js'
@@ -7,6 +7,7 @@ import type { DocumentRegistry, RegistryRoot } from '../registry.js'
 
 const DRIVE_ID = /^[A-Za-z0-9_-]{20,}$/
 const BUDGET = Math.floor(RESULT_CAP * 0.6)
+const NAME_FAILED = 'Drive did not answer for this name'
 
 const input = z.object({
   names: z.array(z.string().trim().min(1).max(200)).min(1).max(5),
@@ -56,7 +57,7 @@ export function docsRead(deps: { drive: DriveClient; registry: DocumentRegistry 
     scope: 'docs:read',
     inputSchema: input,
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
-    handler: async ({ auth, input: raw }) => {
+    handler: async ({ auth, input: raw, recordError }) => {
       const args = input.parse(raw)
       const roots = await deps.registry.roots()
       const perDoc = Math.floor(BUDGET / args.names.length)
@@ -80,11 +81,8 @@ export function docsRead(deps: { drive: DriveClient; registry: DocumentRegistry 
               markdown: text.slice(0, perDoc),
             }
           } catch (err) {
-            return {
-              name,
-              found: false,
-              reason: `${err instanceof Error ? err.message : String(err)}; retry this name`,
-            }
+            recordError?.(err)
+            return { name, found: false, reason: `${publicMessage(err, NAME_FAILED)}; retry this name` }
           }
         }),
       )

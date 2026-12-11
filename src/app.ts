@@ -19,7 +19,7 @@ import { builtin } from './mcp/builtin.js'
 import { createMcpHandler } from './mcp/registry.js'
 import type { AuthContext } from './mcp/registry.js'
 import { noSink, telemetry as createTelemetry } from './telemetry/telemetry.js'
-import type { TelemetrySink } from './telemetry/telemetry.js'
+import type { Log, TelemetrySink } from './telemetry/telemetry.js'
 
 export const VERSION = '0.1.0'
 
@@ -32,6 +32,7 @@ export interface AppOptions {
   docs?: DocsDeps
   resolveAccess?: ResolveAccess
   telemetry?: TelemetrySink
+  log?: Log
   defer?: (work: Promise<unknown>) => void
   fetch?: typeof fetch
   verify?: (token: string) => Promise<AuthContext | null>
@@ -40,7 +41,8 @@ export interface AppOptions {
 
 export function createApp(opts: AppOptions) {
   const app = new Hono<AuthEnv>()
-  const telemetry = createTelemetry(opts.telemetry ?? noSink)
+  const log = opts.log ?? console
+  const telemetry = createTelemetry(opts.telemetry ?? noSink, log)
   const defer = opts.defer ?? waitUntil
   app.use(async (_c, next) => {
     try {
@@ -49,13 +51,12 @@ export function createApp(opts: AppOptions) {
       try {
         defer(telemetry.flush())
       } catch (err) {
-        console.warn(`telemetry defer failed: ${err instanceof Error ? err.message : String(err)}`)
+        log.warn(`telemetry defer failed: ${err instanceof Error ? err.message : String(err)}`)
       }
     }
   })
   app.onError((error, c) => {
     if (error instanceof HTTPException) return error.getResponse()
-    console.error(error)
     telemetry.exception(error, c.get('auth')?.subject)
     return c.json({ error: { code: 'server_error', message: 'internal error' } }, 500)
   })

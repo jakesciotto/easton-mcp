@@ -1,6 +1,7 @@
 import type { OAuthRegisteredClientsStore } from '@modelcontextprotocol/sdk/server/auth/clients.js'
 import { InvalidClientMetadataError } from '@modelcontextprotocol/sdk/server/auth/errors.js'
-import type { OAuthClientInformationFull } from '@modelcontextprotocol/sdk/shared/auth.js'
+import type { OAuthClientInformationFull, OAuthClientMetadata } from '@modelcontextprotocol/sdk/shared/auth.js'
+import { z } from 'zod'
 import type { AuthConfig } from './config.js'
 import type { AuthStore, StoredClient } from './store.js'
 
@@ -8,18 +9,18 @@ const CIMD_TTL_MS = 60 * 60 * 1000
 const CIMD_TIMEOUT_MS = 5000
 const CIMD_MAX_BYTES = 65536
 const LOOPBACK_HOSTS = ['localhost', '127.0.0.1']
-const CORE_FIELDS = [
-  'client_id',
-  'client_name',
-  'redirect_uris',
-  'token_endpoint_auth_method',
-  'grant_types',
-  'scope',
-  'client_secret',
-  'client_secret_expires_at',
-  'client_id_issued_at',
-]
-const DEFAULT_GRANTS = ['authorization_code', 'refresh_token']
+const SUPPORTED_GRANTS = ['authorization_code', 'refresh_token']
+
+export const REGISTRATION_CAPS = { name: 200, uri: 2048, grant: 100, scope: 1000, list: 10 }
+
+const registration = z.object({
+  redirect_uris: z.array(z.string().max(REGISTRATION_CAPS.uri)).min(1).max(REGISTRATION_CAPS.list),
+  client_name: z.string().max(REGISTRATION_CAPS.name).optional(),
+  grant_types: z.array(z.string().max(REGISTRATION_CAPS.grant)).max(REGISTRATION_CAPS.list).optional(),
+  scope: z.string().max(REGISTRATION_CAPS.scope).optional(),
+})
+
+type Registration = z.infer<typeof registration>
 
 interface Deps {
   store: AuthStore
@@ -55,7 +56,6 @@ function omit(value: object, keys: string[]): Record<string, unknown> {
 
 function toInfo(row: StoredClient): OAuthClientInformationFull {
   return {
-    ...row.metadata,
     client_id: row.clientId,
     client_id_issued_at: Math.floor(Date.parse(row.createdAt) / 1000),
     client_name: row.clientName ?? undefined,
@@ -63,26 +63,21 @@ function toInfo(row: StoredClient): OAuthClientInformationFull {
     token_endpoint_auth_method: row.tokenEndpointAuthMethod,
     grant_types: row.grantTypes,
     scope: row.scope ?? undefined,
-  } as OAuthClientInformationFull
+  }
 }
 
-function toRow(info: OAuthClientInformationFull, source: StoredClient['source'], at: string): StoredClient {
-  const { client_id, client_name, redirect_uris, token_endpoint_auth_method, grant_types, scope } = info
-  const metadata = omit(info, CORE_FIELDS)
-  return {
-    clientId: client_id,
-    source,
-    clientName: client_name ?? null,
-    clientSecretHash: null,
-    clientSecretExpiresAt: null,
-    tokenEndpointAuthMethod: token_endpoint_auth_method ?? 'none',
-    redirectUris: redirect_uris,
-    grantTypes: grant_types ?? DEFAULT_GRANTS,
-    scope: scope ?? null,
-    metadata,
-    createdAt: at,
-    lastSeenAt: at,
+function registered(client: OAuthClientMetadata, allowedRedirects: string[]): Registration & { grant_types: string[] } {
+  const parsed = registration.safeParse(client)
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0]
+    throw new InvalidClientMetadataError(`${issue.path.join('.') || 'client metadata'}: ${issue.message}`)
   }
+  for (const uri of parsed.data.redirect_uris) {
+    if (!isAllowedRedirect(uri, allowedRedirects)) throw new InvalidClientMetadataError('redirect_uri is not allowed')
+  }
+  const grants = parsed.data.grant_types?.filter(g => SUPPORTED_GRANTS.includes(g)) ?? SUPPORTED_GRANTS
+  if (grants.length === 0) throw new InvalidClientMetadataError('grant_types names no grant this server supports')
+  return { ...parsed.data, grant_types: grants }
 }
 
 export function clientsStore(deps: Deps): OAuthRegisteredClientsStore {
@@ -130,26 +125,24 @@ export function clientsStore(deps: Deps): OAuthRegisteredClientsStore {
       return row ? { ...toInfo(row), scope: row.scope ?? allScopes } : undefined
     },
     async registerClient(client) {
-      const redirects = client.redirect_uris.map(String)
-      if (redirects.length === 0) throw new InvalidClientMetadataError('redirect_uris is empty')
-      for (const uri of redirects) {
-        if (!isAllowedRedirect(uri, deps.config.allowedRedirects)) {
-          throw new InvalidClientMetadataError('redirect_uri is not allowed')
-        }
+      const { redirect_uris, client_name, grant_types, scope } = registered(client, deps.config.allowedRedirects)
+      const at = new Date(Math.floor(now() / 1000) * 1000).toISOString()
+      const row: StoredClient = {
+        clientId: crypto.randomUUID(),
+        source: 'dcr',
+        clientName: client_name ?? null,
+        clientSecretHash: null,
+        clientSecretExpiresAt: null,
+        tokenEndpointAuthMethod: 'none',
+        redirectUris: redirect_uris,
+        grantTypes: grant_types,
+        scope: scope ?? allScopes,
+        metadata: {},
+        createdAt: at,
+        lastSeenAt: at,
       }
-      const issued = Math.floor(now() / 1000)
-      const info = {
-        ...client,
-        redirect_uris: redirects,
-        client_id: crypto.randomUUID(),
-        client_id_issued_at: issued,
-        token_endpoint_auth_method: 'none',
-        scope: client.scope ?? allScopes,
-        client_secret: undefined,
-        client_secret_expires_at: undefined,
-      } as unknown as OAuthClientInformationFull
-      await deps.store.putClient(toRow(info, 'dcr', new Date(issued * 1000).toISOString()))
-      return JSON.parse(JSON.stringify(info)) as OAuthClientInformationFull
+      await deps.store.putClient(row)
+      return toInfo(row)
     },
   }
 }

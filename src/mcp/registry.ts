@@ -25,7 +25,7 @@ export interface ToolDef {
     destructiveHint: boolean
     idempotentHint: boolean
   }
-  handler(ctx: { auth: AuthContext; input: unknown }): Promise<unknown>
+  handler(ctx: { auth: AuthContext; input: unknown; recordError?: (error: unknown) => void }): Promise<unknown>
 }
 
 export interface ResourceDef {
@@ -43,7 +43,7 @@ export interface Adapter {
   health(): Promise<boolean>
 }
 
-export { RESULT_CAP } from './invoke.js'
+export { RESULT_CAP, ToolError, publicMessage } from './invoke.js'
 
 export function createMcpHandler(deps: {
   adapters: Adapter[]

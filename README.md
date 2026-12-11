@@ -49,9 +49,9 @@ Use Node 22 and npm 11 for installs, because npm 10 fails to resolve this tree.
 | MCP_ADMIN_GROUP | Google Group email whose members get the admin role. Scopes come from the `scope_grants` table, not from this group. |
 | GOOGLE_OAUTH_CLIENT_ID | Google login client for coaches. Redirect URI is the public URL plus `/oauth/google/callback`. |
 | GOOGLE_OAUTH_CLIENT_SECRET | Secret of that client. |
-| GOOGLE_SERVICE_ACCOUNT_EMAIL | Service account with domain-wide delegation on `drive.readonly` and `admin.directory.group.readonly`. Optional: the docs adapter mounts only when both values exist. |
+| GOOGLE_SERVICE_ACCOUNT_EMAIL | Service account with domain-wide delegation on `drive.readonly` and `admin.directory.group.readonly`. Required outside local development, see GOOGLE_WORKSPACE_ADMIN_EMAIL. The docs adapter mounts when both service account values exist. |
 | GOOGLE_PRIVATE_KEY | Private key of that service account, PEM with literal `\n` line breaks. |
-| GOOGLE_WORKSPACE_ADMIN_EMAIL | Workspace admin the service account impersonates to read a coach's Google Groups. Without it, a coach gets only the scopes the `*` rows grant. |
+| GOOGLE_WORKSPACE_ADMIN_EMAIL | Workspace admin the service account impersonates to read a coach's Google Groups. The server refuses to boot without it or the two service account values, unless MCP_PUBLIC_URL is a loopback URL. A loopback server without them gives every coach only the scopes the `*` rows grant. |
 | LEADERBOARD_SUPABASE_URL | Leaderboard project URL. Optional: the leaderboard adapter mounts only when both leaderboard values exist. |
 | LEADERBOARD_SUPABASE_PUBLISHABLE_KEY | Leaderboard publishable key, so RLS applies. The server refuses a secret or service role key at boot. |
 | MCP_SUPABASE_URL | Server state project URL. |

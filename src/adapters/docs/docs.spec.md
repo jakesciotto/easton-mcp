@@ -98,3 +98,16 @@ Reads registered Google Docs as the signed in coach through a service account wi
   checklist: commit-ordered-effects dismissed: a search has no irreversible effect
   checklist: circuit-breaker-policy dismissed: a failing collection answers its reason per call, and nothing opens a breaker
   checklist: declared-target-coverage declared as partial search
+- private drive errors: docs_read and docs_search answer a public Drive reason or a fixed reason, never the Google text, and record the text.
+  over: a name whose export hits a rate limit, a name whose export hits a reason outside the public list, a name whose delegated token Google refuses, and a search where every collection fails
+  via: docs_read and docs_search answer a public Drive reason or a fixed reason, never the Google text, and record the text
+  because: Google error text names the coach, the scope and the delegation setup, so only the rate limit, export size and backend reasons reach Claude with a retry hint, and the full text goes to the audit row
+  crossing: google -> coach
+  entrances: none
+  refuted: docs_read answers the raw error message of a failed name instead of its public reason -> the test docs_read and docs_search answer a public Drive reason or a fixed reason, never the Google text, and record the text went red (2026-12-10)
+  kinds: output
+  checklist: destination-confinement dismissed: the result returns to the caller and follows no hop
+  checklist: redaction declared as private drive errors
+  checklist: commit-ordered-effects dismissed: a read has no irreversible effect
+  checklist: circuit-breaker-policy dismissed: a Drive failure answers per name and nothing opens a breaker
+  checklist: declared-target-coverage dismissed: the names in the call are the whole target set and each answers
