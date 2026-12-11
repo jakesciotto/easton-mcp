@@ -19,14 +19,14 @@
   },
   "dependencies": {
     "@hono/mcp": "0.3.2",
-    "@hono/node-server": "2.1.5",
+    "@hono/node-server": "2.1.11",
     "@modelcontextprotocol/sdk": "1.32.1",
     "@opentelemetry/exporter-logs-otlp-http": "0.300.0",
     "@opentelemetry/resources": "3.0.0",
     "@opentelemetry/sdk-logs": "3.0.0",
     "@supabase/supabase-js": "2.118.0",
-    "@vercel/functions": "3.9.11",
-    "hono": "4.13.13",
+    "@vercel/functions": "3.12.2",
+    "hono": "4.13.24",
     "hono-rate-limiter": "0.5.4",
     "jose": "6.2.12",
     "posthog-node": "5.56.4",
@@ -39,7 +39,7 @@
     "prettier": "3.9.9",
     "tsx": "4.23.15",
     "typescript": "5.9.3",
-    "typescript-eslint": "8.71.2",
+    "typescript-eslint": "8.75.0",
     "vitest": "4.1.12"
   }
 }
