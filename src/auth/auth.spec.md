@@ -286,3 +286,17 @@ The OAuth 2.1 authorization server and resource server: discovery, client resolu
   checklist: encrypted-storage dismissed: nothing is persisted at this chokepoint
   checklist: key-rotation-compatibility dismissed: nothing encrypted is retained
   checklist: separation-of-duties dismissed: no approval policy exists here
+- directory required: Outside local development the server refuses to boot without the Google directory, and a loopback server boots without it.
+  over: a public https url with all three directory values, with each one missing or blank, with none, and a loopback or test server with none
+  via: outside local development the server refuses to boot without the Google directory, and a loopback server boots without it
+  because: without the directory every sign in resolves to the everyone grants alone, no admin resolves and no refresh can end the family of an account the directory no longer knows, so a deploy that lost a Google value must stop at boot and never run silently degraded
+  crossing: internet -> coach
+  entrances: none
+  refuted: directoryConfigFromEnv answers null outside local development, the old fall back to noDirectory -> the test outside local development the server refuses to boot without the Google directory, and a loopback server boots without it went red (2026-12-10)
+  kinds: credential
+  checklist: capability-authorization declared as group grants
+  checklist: revalidated-permission declared as refresh revalidation
+  checklist: message-authenticity dismissed: the boot reads env and accepts no signed message
+  checklist: encrypted-storage dismissed: the boot persists nothing
+  checklist: key-rotation-compatibility dismissed: nothing encrypted is retained
+  checklist: separation-of-duties dismissed: no approval policy exists at boot

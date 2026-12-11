@@ -1,3 +1,6 @@
+import { serviceAccountFromEnv } from '../google/account.js'
+import type { ServiceAccount } from '../google/account.js'
+
 export interface AuthConfig {
   publicUrl: string
   resourceUrl: string
@@ -13,8 +16,14 @@ export interface StateConfig {
   serviceRoleKey: string
 }
 
+export interface DirectoryEnvConfig {
+  account: ServiceAccount
+  adminEmail: string
+}
+
 const SCOPES = ['leaderboard:read', 'docs:read', 'leaderboard:write', 'docs:write', 'offline_access']
 const LOOPBACK_HOSTS = ['localhost', '127.0.0.1']
+const DIRECTORY_VARIABLES = ['GOOGLE_SERVICE_ACCOUNT_EMAIL', 'GOOGLE_PRIVATE_KEY', 'GOOGLE_WORKSPACE_ADMIN_EMAIL']
 
 type Env = Record<string, string | undefined>
 
@@ -31,16 +40,22 @@ function list(env: Env, name: string): string[] {
     .filter(Boolean)
 }
 
-function publicUrl(env: Env): string {
+function parsedPublicUrl(env: Env): { raw: string; url: URL } {
   const raw = required(env, 'MCP_PUBLIC_URL').replace(/\/+$/, '')
-  let url: URL
   try {
-    url = new URL(raw)
+    return { raw, url: new URL(raw) }
   } catch {
     throw new Error('MCP_PUBLIC_URL is not a URL')
   }
-  const relaxed = env.NODE_ENV === 'test' || LOOPBACK_HOSTS.includes(url.hostname)
-  if (url.protocol !== 'https:' && !(relaxed && url.protocol === 'http:')) {
+}
+
+function isLocal(env: Env, url: URL): boolean {
+  return env.NODE_ENV === 'test' || LOOPBACK_HOSTS.includes(url.hostname)
+}
+
+function publicUrl(env: Env): string {
+  const { raw, url } = parsedPublicUrl(env)
+  if (url.protocol !== 'https:' && !(isLocal(env, url) && url.protocol === 'http:')) {
     throw new Error('MCP_PUBLIC_URL must use https')
   }
   return raw
@@ -64,6 +79,17 @@ export function stateConfigFromEnv(env: Env): StateConfig {
     url: required(env, 'MCP_SUPABASE_URL'),
     serviceRoleKey: required(env, 'MCP_SUPABASE_SERVICE_ROLE_KEY'),
   }
+}
+
+export function directoryConfigFromEnv(env: Env): DirectoryEnvConfig | null {
+  const account = serviceAccountFromEnv(env)
+  const adminEmail = env.GOOGLE_WORKSPACE_ADMIN_EMAIL?.trim()
+  if (account && adminEmail) return { account, adminEmail }
+  if (isLocal(env, parsedPublicUrl(env).url)) return null
+  const missing = DIRECTORY_VARIABLES.filter(name => !env[name]?.trim())
+  throw new Error(
+    `missing environment variable ${missing.join(', ')}: group access reads the Google directory at every sign in and refresh, and only a loopback MCP_PUBLIC_URL runs without it`,
+  )
 }
 
 export function portFromEnv(env: Env): number {

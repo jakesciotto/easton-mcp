@@ -246,6 +246,8 @@ Two review findings stay open by choice. A replayed code is refused but does not
 
 The role is resolved at login by an injected function. Phase 1 resolves every coach to coach. Phase 3 adds the Directory API group check for admin.
 
+The directory is required outside local development. Without it every sign in would resolve to the `*` grants alone, no admin would resolve, and no refresh could end the family of an account the directory no longer knows. The server would run degraded and nothing would say so. So the boot stops with an error that names the missing Google values when MCP_PUBLIC_URL is not a loopback URL. A loopback server, and the tests, run without the directory and grant the `*` rows only. The check reuses the loopback rule that already lets a local server use http, so no new flag decides what production is.
+
 ### Transport
 
 Each request builds its own server and transport, because Vercel functions share nothing between calls. The transport runs stateless with JSON responses, so no session id exists to lose.
