@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { ToolError } from '../../../mcp/registry.js'
 import type { ToolDef } from '../../../mcp/registry.js'
 import { driveString, listInRoots, rootOf } from '../drive.js'
 import type { DriveClient } from '../drive.js'
@@ -15,7 +16,7 @@ export function selectCollection(roots: RegistryRoot[], collection: string | und
   const wanted = collection.toLowerCase()
   const chosen = roots.filter(r => r.title.toLowerCase() === wanted)
   if (chosen.length === 0) {
-    throw new Error(
+    throw new ToolError(
       `collection "${collection}" is not registered; registered collections: ${roots.map(r => r.title).join(', ')}`,
     )
   }

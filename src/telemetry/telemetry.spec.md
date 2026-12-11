@@ -41,3 +41,16 @@ Sends tool outcomes, unhandled exceptions and logs to PostHog when POSTHOG_KEY a
   checklist: commit-ordered-effects dismissed: the config changes no state
   checklist: circuit-breaker-policy dismissed: a bad config turns telemetry off and the server still boots
   checklist: declared-target-coverage dismissed: one sink, one host
+- scrubbed logs: Every exception the server logs or sends passes one scrub, so no email reaches the logs or PostHog.
+  over: an unhandled error behind the bearer guard whose message and stack carry an email, against a recording log, a recording sink and the console
+  via: every exception the server logs or sends passes one scrub, so no email reaches the logs or PostHog
+  because: Vercel logs and PostHog sit outside the state project, so an error that names a coach reaches them only through the wrapper that replaces every email, and the audit rows keep the email
+  crossing: coach -> posthog
+  entrances: none
+  refuted: app.onError logs the raw error with console.error beside the wrapper, the line the review found -> the test every exception the server logs or sends passes one scrub, so no email reaches the logs or PostHog went red (2026-12-10)
+  kinds: output
+  checklist: destination-confinement declared as telemetry config
+  checklist: redaction declared as scrubbed logs
+  checklist: commit-ordered-effects dismissed: a log line changes no state
+  checklist: circuit-breaker-policy declared as telemetry never fails a call
+  checklist: declared-target-coverage dismissed: one log, one sink

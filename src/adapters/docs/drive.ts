@@ -1,5 +1,6 @@
 import type { ServiceAccount } from '../../google/account.js'
 import { delegatedTokens } from '../../google/delegation.js'
+import { ToolError } from '../../mcp/registry.js'
 import type { RegistryRoot } from './registry.js'
 
 export const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.readonly'
@@ -9,6 +10,13 @@ const FILE_FIELDS = 'id,name,mimeType,modifiedTime,webViewLink,driveId,parents,t
 const TIMEOUT_MS = 15_000
 const LIST_FAILED = 'Drive did not answer for this collection; retry later'
 const NO_ACCESS = new Set(['forbidden', 'insufficientFilePermissions', 'notFound', 'fileNotFound'])
+const PUBLIC_REASONS = new Set([
+  'userRateLimitExceeded',
+  'rateLimitExceeded',
+  'dailyLimitExceeded',
+  'exportSizeLimitExceeded',
+  'backendError',
+])
 
 export interface DriveFile {
   id: string
@@ -45,6 +53,17 @@ interface Deps {
   now?: () => number
 }
 
+export class DriveError extends ToolError {
+  readonly reason: string
+
+  constructor(action: string, reason: string, message: string) {
+    const head = `drive ${action} failed`
+    super(PUBLIC_REASONS.has(reason) ? `${head} (${reason})` : head, `${head} (${reason}): ${message}`)
+    this.name = 'DriveError'
+    this.reason = reason
+  }
+}
+
 export function driveString(value: string): string {
   return value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")
 }
@@ -62,13 +81,13 @@ function toFile(raw: Record<string, unknown>): DriveFile {
   }
 }
 
-async function driveError(res: Response, action: string): Promise<{ reason: string; error: Error }> {
+async function driveError(res: Response, action: string): Promise<DriveError> {
   const body = (await res.json().catch(() => ({}))) as {
     error?: { message?: unknown; errors?: { reason?: unknown }[] }
   }
   const reason = typeof body.error?.errors?.[0]?.reason === 'string' ? body.error.errors[0].reason : String(res.status)
   const message = typeof body.error?.message === 'string' ? body.error.message : `status ${res.status}`
-  return { reason, error: new Error(`drive ${action} failed (${reason}): ${message}`) }
+  return new DriveError(action, reason, message)
 }
 
 export function googleDrive(deps: Deps): DriveClient {
@@ -87,8 +106,8 @@ export function googleDrive(deps: Deps): DriveClient {
       url.searchParams.set('fields', `incompleteSearch,files(${FILE_FIELDS})`)
       const res = await call(subject, url.href)
       if (!res.ok) {
-        const { reason, error } = await driveError(res, 'search')
-        if (res.status === 404 || NO_ACCESS.has(reason)) return { files: [], incomplete: false }
+        const error = await driveError(res, 'search')
+        if (res.status === 404 || NO_ACCESS.has(error.reason)) return { files: [], incomplete: false }
         throw error
       }
       const body = (await res.json()) as { files?: Record<string, unknown>[]; incompleteSearch?: unknown }
@@ -100,8 +119,8 @@ export function googleDrive(deps: Deps): DriveClient {
       url.searchParams.set('supportsAllDrives', 'true')
       const res = await call(subject, url.href)
       if (res.ok) return toFile((await res.json()) as Record<string, unknown>)
-      const { reason, error } = await driveError(res, 'read')
-      if (res.status === 404 || NO_ACCESS.has(reason)) return null
+      const error = await driveError(res, 'read')
+      if (res.status === 404 || NO_ACCESS.has(error.reason)) return null
       throw error
     },
     async exportMarkdown(subject, id) {
@@ -109,8 +128,8 @@ export function googleDrive(deps: Deps): DriveClient {
       url.searchParams.set('mimeType', 'text/markdown')
       const res = await call(subject, url.href)
       if (res.ok) return res.text()
-      const { reason, error } = await driveError(res, 'export')
-      if (res.status === 404 || NO_ACCESS.has(reason)) return null
+      const error = await driveError(res, 'export')
+      if (res.status === 404 || NO_ACCESS.has(error.reason)) return null
       throw error
     },
   }

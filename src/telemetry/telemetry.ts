@@ -27,6 +27,11 @@ export interface Telemetry {
   flush(): Promise<void>
 }
 
+export interface Log {
+  warn(message: string): void
+  error(error: Error): void
+}
+
 export const FLUSH_TIMEOUT_MS = 2_000
 
 const EMAIL = /[^\s@]+@[^\s@]+/g
@@ -53,22 +58,22 @@ function withTimeout(work: Promise<void>, ms: number): Promise<void> {
   return Promise.race([work, timeout]).finally(() => clearTimeout(timer))
 }
 
-export function telemetry(
-  sink: TelemetrySink,
-  warn: (message: string) => void = console.warn,
-  flushTimeoutMs = FLUSH_TIMEOUT_MS,
-): Telemetry {
+export function telemetry(sink: TelemetrySink, log: Log = console, flushTimeoutMs = FLUSH_TIMEOUT_MS): Telemetry {
   const attempt = (action: string, run: () => void) => {
     try {
       run()
     } catch (err) {
-      warn(`telemetry ${action} failed: ${err instanceof Error ? err.message : String(err)}`)
+      log.warn(`telemetry ${action} failed: ${err instanceof Error ? err.message : String(err)}`)
     }
   }
   return {
     tool: (subject, event) => attempt('tool', () => sink.tool(sha256(subject), event)),
     exception: (error, subject) =>
-      attempt('exception', () => sink.exception(scrubbed(error), subject ? sha256(subject) : undefined)),
+      attempt('exception', () => {
+        const clean = scrubbed(error)
+        attempt('log', () => log.error(clean))
+        sink.exception(clean, subject ? sha256(subject) : undefined)
+      }),
     flush: async () => {
       try {
         await withTimeout(
@@ -76,7 +81,7 @@ export function telemetry(
           flushTimeoutMs,
         )
       } catch (err) {
-        warn(`telemetry flush failed: ${err instanceof Error ? err.message : String(err)}`)
+        log.warn(`telemetry flush failed: ${err instanceof Error ? err.message : String(err)}`)
       }
     },
   }

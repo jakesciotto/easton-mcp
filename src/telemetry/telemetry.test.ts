@@ -1,6 +1,6 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createApp } from '../app.js'
 import type { AppOptions } from '../app.js'
 import { bearerFor, fakeGoogle, testConfig, testKeys } from '../auth/fixtures.js'
@@ -11,6 +11,7 @@ import { telemetry } from './telemetry.js'
 import type { TelemetrySink, ToolEvent } from './telemetry.js'
 
 const SUBJECT = 'coach@eastontc.com'
+const quiet = { warn() {}, error() {} }
 
 function appWith(sink: TelemetrySink, extra: Partial<AppOptions> = {}) {
   const deferred: Promise<unknown>[] = []
@@ -20,6 +21,7 @@ function appWith(sink: TelemetrySink, extra: Partial<AppOptions> = {}) {
     keys: testKeys,
     google: fakeGoogle,
     telemetry: sink,
+    log: quiet,
     defer: work => deferred.push(work),
     ...extra,
   })
@@ -75,7 +77,11 @@ describe('a telemetry failure never fails a tool call or a response', () => {
     expect((await throwingDefer.app.request('/health')).status).toBe(200)
 
     const warnings: string[] = []
-    const hanging = telemetry({ ...broken, flush: () => new Promise(() => {}) }, m => warnings.push(m), 10)
+    const hanging = telemetry(
+      { ...broken, flush: () => new Promise(() => {}) },
+      { ...quiet, warn: m => warnings.push(m) },
+      10,
+    )
     await expect(hanging.flush()).resolves.toBeUndefined()
     expect(warnings).toEqual(['telemetry flush failed: telemetry flush took longer than 10 ms'])
   })
@@ -109,17 +115,49 @@ describe('telemetry names a coach by a hash of the subject and never by the emai
     expect(JSON.stringify(tools)).not.toContain('@')
 
     const errors: Error[] = []
-    const sink = telemetry({
-      ...recording,
-      exception: (error, distinctId) => {
-        errors.push(error as Error)
-        exceptions.push(distinctId)
+    const sink = telemetry(
+      {
+        ...recording,
+        exception: (error, distinctId) => {
+          errors.push(error as Error)
+          exceptions.push(distinctId)
+        },
       },
-    })
+      quiet,
+    )
     sink.exception(new Error(`directory read failed for ${SUBJECT}`), SUBJECT)
     expect(exceptions).toEqual([sha256(SUBJECT)])
     expect(errors[0].message).toBe('directory read failed for [email]')
     expect(errors[0].stack).not.toContain(SUBJECT)
+  })
+})
+
+describe('every exception the server logs or sends passes one scrub, so no email reaches the logs or PostHog', () => {
+  it('holds', async () => {
+    const leak = `google refused to act as ${SUBJECT} (unauthorized_client)`
+    const logged: Error[] = []
+    const sent: Error[] = []
+    const sink: TelemetrySink = { tool() {}, exception: error => sent.push(error as Error), flush: async () => {} }
+    const direct = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const { app } = appWith(sink, {
+        log: { warn() {}, error: error => logged.push(error) },
+        verify: () => Promise.reject(new Error(leak)),
+      })
+      const res = await app.request('/mcp', { method: 'POST', headers: { authorization: 'Bearer x' } })
+      expect(res.status).toBe(500)
+      expect(await res.text()).not.toContain(SUBJECT)
+      expect(direct).not.toHaveBeenCalled()
+    } finally {
+      direct.mockRestore()
+    }
+    expect(logged).toHaveLength(1)
+    expect(sent).toHaveLength(1)
+    for (const error of [...logged, ...sent]) {
+      expect(error.message).toBe('google refused to act as [email] (unauthorized_client)')
+      expect(error.stack).toContain('[email]')
+      expect(error.stack).not.toContain(SUBJECT)
+    }
   })
 })
 

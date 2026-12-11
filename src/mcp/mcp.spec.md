@@ -83,3 +83,16 @@ The stateless Streamable HTTP endpoint behind the bearer guard, the adapter regi
   checklist: key-rotation-compatibility dismissed: nothing encrypted is retained
   checklist: redaction dismissed: a resource read keeps no result in the audit row
   checklist: separation-of-duties dismissed: no approval policy exists on a read
+- private server errors: A tool or resource that fails inside the server answers a fixed message, and the tool audit row keeps the error text.
+  over: a tool that throws the Google delegation text, a tool that throws input feedback as a tool error, a tool that records a failure it kept from its result, a resource whose read throws, and a write whose audit lookup fails
+  via: a tool or resource that fails inside the server answers a fixed message, and the tool audit row keeps the error text
+  because: Google and the state project put emails, scope names and setup steps in their error text, so only the public message of a tool error may reach the client, and an admin still reads the full text in the audit row
+  crossing: google -> coach
+  entrances: none
+  refuted: invokeTool answers the raw handler error text instead of its public message -> the test a tool or resource that fails inside the server answers a fixed message, and the tool audit row keeps the error text went red (2026-12-10)
+  kinds: output
+  checklist: destination-confinement dismissed: the answer returns to the caller and follows no hop
+  checklist: redaction declared as private server errors
+  checklist: commit-ordered-effects dismissed: the audit row lands before the answer and a failure changes no product state
+  checklist: circuit-breaker-policy dismissed: no breaker exists on a tool call
+  checklist: declared-target-coverage dismissed: one call, one answer

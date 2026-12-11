@@ -2,7 +2,7 @@ import { generateKeyPairSync } from 'node:crypto'
 import { decodeJwt } from 'jose'
 import { describe, expect, it } from 'vitest'
 import type { AuthContext } from '../../mcp/registry.js'
-import { driveString, googleDrive, inRoots } from './drive.js'
+import { DriveError, driveString, googleDrive, inRoots } from './drive.js'
 import type { DriveFile } from './drive.js'
 import { docs } from './index.js'
 import { memoryRegistry } from './registry.js'
@@ -38,6 +38,7 @@ const longTitle: DriveFile = {
   name: 'Competition-Day-Checklist-SOP',
 }
 const broken: DriveFile = { ...sops, id: '1dddddddddddddddddddddddddddddddddddddd', name: 'Rate limited' }
+const policy: DriveFile = { ...sops, id: '1ffffffffffffffffffffffffffffffffffffff', name: 'Domain policy' }
 const adult: DriveFile = {
   ...sops,
   id: '1eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee',
@@ -72,6 +73,17 @@ function fakeGoogle(files: DriveFile[]) {
       if (file?.name === 'Rate limited') {
         return Response.json(
           { error: { message: 'Rate Limit Exceeded', errors: [{ reason: 'userRateLimitExceeded' }] } },
+          { status: 403 },
+        )
+      }
+      if (file?.name === 'Domain policy') {
+        return Response.json(
+          {
+            error: {
+              message: `Drive apps are disabled for ${subject} by the domain administrator`,
+              errors: [{ reason: 'domainPolicy' }],
+            },
+          },
           { status: 403 },
         )
       }
@@ -269,5 +281,57 @@ describe('a collection that fails in Drive leaves the others answering and marks
       found: false,
       reason: expect.stringContaining('Down SOPs did not answer'),
     })
+  })
+})
+
+describe('docs_read and docs_search answer a public Drive reason or a fixed reason, never the Google text, and record the text', () => {
+  it('holds', async () => {
+    const recorded: string[] = []
+    const recordError = (err: unknown) => recorded.push((err as Error).message)
+    type Answer = { documents: { found: boolean; reason?: string }[] }
+    const { tool } = adapter([sops, broken, policy], roots)
+    const res = (await tool('docs_read').handler({
+      auth: coach,
+      input: { names: [broken.id, policy.id] },
+      recordError,
+    })) as Answer
+    expect(res.documents.map(d => d.reason)).toEqual([
+      'drive export failed (userRateLimitExceeded); retry this name',
+      'drive export failed; retry this name',
+    ])
+    expect(recorded).toEqual([
+      'drive export failed (userRateLimitExceeded): Rate Limit Exceeded',
+      `drive export failed (domainPolicy): Drive apps are disabled for ${coach.subject} by the domain administrator`,
+    ])
+
+    recorded.length = 0
+    const refusing: typeof fetch = async () =>
+      Response.json(
+        { error: 'unauthorized_client', error_description: 'Client is unauthorized to retrieve access tokens.' },
+        { status: 401 },
+      )
+    const locked = docs({ drive: googleDrive({ config, fetch: refusing }), registry: memoryRegistry(roots) })
+    const refused = (await locked.tools
+      .find(t => t.name === 'docs_read')!
+      .handler({ auth: coach, input: { names: [sops.id] }, recordError })) as Answer
+    expect(refused.documents[0]).toEqual({
+      name: sops.id,
+      found: false,
+      reason: 'Drive did not answer for this name; retry this name',
+    })
+    expect(recorded).toHaveLength(1)
+    expect(recorded[0]).toContain(`google refused to act as ${coach.subject} (unauthorized_client)`)
+    for (const reason of [...res.documents, ...refused.documents].map(d => d.reason)) {
+      expect(reason).not.toMatch(/@|Rate Limit Exceeded|domain administrator|unauthorized_client|delegation/)
+    }
+
+    const down: RegistryRoot = { driveId: 'driveDOWN', kind: 'drive', title: 'Down SOPs', writable: false }
+    const failure = await adapter([sops], [down])
+      .tool('docs_search')
+      .handler({ auth: coach, input: { query: 'opening' } })
+      .catch((err: unknown) => err)
+    expect(failure).toBeInstanceOf(DriveError)
+    expect((failure as DriveError).publicMessage).toBe('drive search failed (backendError)')
+    expect((failure as DriveError).message).toBe('drive search failed (backendError): Backend Error')
   })
 })
